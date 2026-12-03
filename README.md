@@ -147,6 +147,18 @@ python -m cicd_agent memory-inspect --memory-file <file> # learned fixes, handle
 
 ---
 
+## Documentation
+
+| Document | Purpose |
+|---|---|
+| [docs/design.md](docs/design.md) | High-level design & architecture overview |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Deep dive into system architecture, data flows, decision trees |
+| [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | Module reference, data models, API details, testing |
+| [docs/demo_guide.md](docs/demo_guide.md) | Running and understanding the demo scenarios |
+| [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) | Development workflow, code style, testing guidelines |
+
+---
+
 ## Deliverables
 
 | # | Deliverable | Location | Status |
@@ -157,3 +169,43 @@ python -m cicd_agent memory-inspect --memory-file <file> # learned fixes, handle
 | D4 | Automated tests | `tests/` | Done |
 | D5 | Audit evidence | `evidence/run_<timestamp>_<mode>/` | Produced by each demo run |
 | D6 | Design write-up | `docs/design.md` | Done |
+
+---
+
+## GitHub Workflows
+
+Automated workflows run on every push and PR:
+
+| Workflow | Trigger | Purpose |
+|---|---|---|
+| [Tests](/.github/workflows/tests.yml) | Push, PR | Run unit tests & linting on Python 3.11, 3.12 |
+| [CI](/.github/workflows/ci.yml) | Push, PR | Full validation, tests, security scan, demo |
+| [Demo](/.github/workflows/demo.yml) | Manual (workflow_dispatch) | Run demo with real or stub model, collect evidence |
+| [Release](/.github/workflows/release.yml) | Tag push | Build, validate, release to GitHub & PyPI |
+
+---
+
+## Contributing
+
+Contributions are welcome! See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) for:
+
+- Development setup
+- Code style guidelines
+- Testing requirements
+- Commit message conventions
+- Pull request process
+- How to add new systems or preconditions
+
+---
+
+## License
+
+[License details here]
+
+---
+
+## Contact
+
+**Author:** Amruta Wasare  
+**Email:** awasare@tomtom.com  
+**Institution:** TomTom AI Training Program
