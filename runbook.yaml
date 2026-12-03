@@ -1,0 +1,200 @@
+# Self-Healing CI/CD Runbook
+# Version: 1.0
+#
+# This file is the ONLY place where allowed remediation actions are defined.
+# Platform teams change behaviour by editing this file — no application code changes needed.
+#
+# ── Precondition type reference ───────────────────────────────────────────────
+#
+# run_attempt_limit
+#   max: int                      Deny if run_attempt in event details > max.
+#
+# files_changed
+#   allowed_patterns: [glob, ...] Deny if any changed file does not match one of these globs.
+#                                 Uses ** for recursive match. Fetches from GitHub live.
+#
+# service_health
+#   target: system_name           System must be reachable.
+#   require_unhealthy: bool       (optional) Deny if the service IS healthy (for rollbacks).
+#   require_healthy: bool         (optional) Deny if the service is NOT healthy (for downstream fixes).
+#
+# deployment_history
+#   min_revisions: int            Deny if Argo CD history has fewer than N revisions.
+#
+# pipeline_state
+#   target: jenkins|argocd|airflow|github_actions
+#   allowed_states: [str, ...]    Deny if the current state is not in this list.
+#
+# time_window
+#   allowed_hours_utc: [int, ...] Deny if current UTC hour is not in this list.
+#
+# no_active_incident
+#   (no extra fields)             Deny if this incident ID was already handled in memory.
+#
+# ── Schema per action ─────────────────────────────────────────────────────────
+#
+#   id:            unique snake_case identifier
+#   description:   human-readable explanation shown in approvals and reports
+#   applies_to:    list of FailureType values this action may address
+#   risk_level:    low | medium | high
+#   approval_mode: auto (no human needed) | human (explicit approval required)
+#                  RULE: medium and high risk MUST use approval_mode: human
+#   max_attempts:  maximum times this action runs for one incident before escalation
+#   preconditions: list of live checks; ALL must pass
+#   parameters:    static parameters merged with event details at execution time
+
+version: "1.0"
+
+actions:
+
+  # ── GitHub Actions ──────────────────────────────────────────────────────────
+
+  - id: github_rerun_failed_jobs
+    description: Re-run only the failed jobs in a GitHub Actions workflow run.
+    applies_to:
+      - github_actions_failure
+    risk_level: low
+    approval_mode: auto
+    max_attempts: 2
+    preconditions:
+      - type: run_attempt_limit
+        max: 2
+        description: "Do not retry if this run has already been attempted more than twice."
+      - type: files_changed
+        allowed_patterns:
+          - "**/*.md"
+          - "**/*.txt"
+          - "docs/**"
+          - ".github/**/*.yml"
+          - ".github/**/*.yaml"
+        description: "Only retry if the commit changes non-code files (documentation, CI config)."
+      - type: service_health
+        target: github_actions
+        description: "GitHub Actions API must be reachable."
+
+  # ── Jenkins ─────────────────────────────────────────────────────────────────
+
+  - id: jenkins_rebuild
+    description: Trigger a new Jenkins build for the failed job.
+    applies_to:
+      - jenkins_failure
+    risk_level: low
+    approval_mode: auto
+    max_attempts: 2
+    preconditions:
+      - type: run_attempt_limit
+        max: 2
+        description: "Do not rebuild if the job has already been attempted more than twice."
+      - type: service_health
+        target: jenkins
+        description: "Jenkins must be reachable."
+      - type: service_health
+        target: traffic_api
+        require_healthy: true
+        description: >
+          The post-deploy smoke checks run against traffic-api. Do not rebuild while it is
+          unhealthy, because the rebuild would fail again and hide the real cause.
+      - type: pipeline_state
+        target: jenkins
+        allowed_states:
+          - FAILURE
+          - UNSTABLE
+        description: "Only rebuild a job that is currently in a failure or unstable state."
+
+  # ── Argo CD / Kubernetes ────────────────────────────────────────────────────
+
+  - id: argocd_rollback
+    description: >
+      Roll back the Argo CD application to the last known good revision.
+      This is a production change and always requires human approval.
+    applies_to:
+      - bad_deployment
+      - argocd_sync_failure
+    risk_level: medium
+    approval_mode: human
+    max_attempts: 1
+    # After a validated rollback, open an issue asking the owner to revert the commit.
+    # The agent never reverts commits itself.
+    follow_up:
+      - revert_issue
+    preconditions:
+      - type: service_health
+        target: traffic_api
+        require_unhealthy: true
+        description: "Only roll back if the live service is currently unhealthy."
+      - type: deployment_history
+        min_revisions: 2
+        description: "A previous revision must exist to roll back to."
+      - type: service_health
+        target: argocd
+        description: "Argo CD must be reachable."
+
+  - id: argocd_sync
+    description: Trigger an Argo CD sync to reconcile the application with its git state.
+    applies_to:
+      - argocd_out_of_sync
+    risk_level: low
+    approval_mode: auto
+    max_attempts: 2
+    preconditions:
+      - type: service_health
+        target: argocd
+        description: "Argo CD must be reachable."
+      - type: pipeline_state
+        target: argocd
+        allowed_states:
+          - OutOfSync
+        description: "Only sync an application that is currently out of sync."
+
+  # ── Apache Airflow ──────────────────────────────────────────────────────────
+
+  - id: airflow_clear_task
+    description: >
+      Clear a failed Airflow task instance so it will be retried on the next
+      scheduler cycle. Only safe after the upstream cause has been resolved.
+    applies_to:
+      - airflow_task_failure
+    risk_level: low
+    approval_mode: auto
+    max_attempts: 2
+    preconditions:
+      - type: service_health
+        target: traffic_api
+        require_healthy: true
+        description: >
+          The upstream traffic-api must be healthy before clearing a downstream
+          Airflow task. Do not clear tasks while the root cause is still live.
+      - type: service_health
+        target: airflow
+        description: "Airflow must be reachable."
+      - type: pipeline_state
+        target: airflow
+        allowed_states:
+          - failed
+          - upstream_failed
+        description: "Only clear tasks that are in a failed or upstream_failed state."
+
+  # ── Escalation (always available, no preconditions) ─────────────────────────
+
+  - id: escalate_to_commit_author
+    description: >
+      Open a GitHub issue on the failing repository, assigned to the commit author,
+      with the agent's root-cause diagnosis attached.
+    applies_to:
+      - code_defect
+      - github_actions_failure
+      - jenkins_failure
+      - bad_deployment
+      - argocd_sync_failure
+      - airflow_task_failure
+      - unknown
+    # kind: escalate means no system is changed. The agent opens the issue and the
+    # incident ends as escalated, never as resolved.
+    kind: escalate
+    risk_level: low
+    approval_mode: auto
+    max_attempts: 1
+    preconditions:
+      - type: service_health
+        target: github_actions
+        description: "GitHub API must be reachable to open an issue."
