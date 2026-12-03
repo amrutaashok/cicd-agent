@@ -6,12 +6,12 @@ This guide walks you through setting up the GitHub repository for the Self-Heali
 
 1. Go to [github.com/new](https://github.com/new)
 2. Fill in the repository details:
-   - **Repository name:** `cicd-agent` (or your preferred name)
+   - **Repository name:** `cicd-agent`
    - **Description:** `Self-healing CI/CD operations agent - Capstone Project`
    - **Visibility:** Public (or Private if preferred)
    - **Initialize with:** None (we already have a local repo)
 3. Click **Create repository**
-4. Note the repository URL (you'll need it in Step 2)
+4. Note the repository URL: `https://github.com/amrutaashok/cicd-agent.git`
 
 ## Step 2: Connect Local Repository to GitHub
 
@@ -19,7 +19,7 @@ This guide walks you through setting up the GitHub repository for the Self-Heali
 cd "c:\Users\awasare\OneDrive - TomTom\2026\AI Training\Capstone_Project_Amruta_personalgit"
 
 # Add remote
-git remote add origin https://github.com/YOUR_USERNAME/cicd-agent.git
+git remote add origin https://github.com/amrutaashok/cicd-agent.git
 
 # Rename branch if needed (GitHub defaults to 'main')
 git branch -M main
@@ -35,7 +35,7 @@ git push -u origin main
 git remote -v
 
 # Change origin URL
-git remote set-url origin https://github.com/YOUR_USERNAME/cicd-agent.git
+git remote set-url origin https://github.com/amrutaashok/cicd-agent.git
 
 # Verify
 git remote -v
